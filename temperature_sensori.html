@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Temperature di casa</title>
+<style>
+  :root{--bg:#121212;--card:#1e1e1e;--line:#333;--txt:#eee;--mut:#888;--ok:#4caf50;--ko:#e53935;}
+  body{font-family:sans-serif;background:var(--bg);color:var(--txt);text-align:center;margin:0;padding:6px;}
+  .wrap{max-width:1500px;margin:auto;}
+  h3{margin:4px 0 6px 0;font-size:1.05rem;}
+  .bar{display:flex;justify-content:center;align-items:center;gap:12px;font-size:0.75rem;color:var(--mut);margin-bottom:6px;flex-wrap:wrap;}
+  .bar button{background:#333;color:var(--txt);border:0;border-radius:8px;padding:5px 12px;font-size:0.75rem;cursor:pointer;}
+  /* telefono: 1 colonna; monitor: 3 colonne (2 file da 3) */
+  .grid{display:grid;grid-template-columns:1fr;gap:8px;}
+  @media(min-width:900px){.grid{grid-template-columns:repeat(3,1fr);}}
+  .box{background:var(--card);padding:6px 4px;border-radius:10px;min-width:0;border:1px solid var(--line);}
+  .head{display:flex;justify-content:center;align-items:center;gap:8px;margin-bottom:2px;}
+  .title{font-size:1.1rem;color:#fff;text-transform:uppercase;white-space:nowrap;}
+  .dot{width:10px;height:10px;border-radius:50%;background:#555;display:inline-block;}
+  .dot.on{background:var(--ok);animation:blink 1s infinite;} .dot.off{background:var(--ko);animation:blink 1s infinite;}
+  @keyframes blink{0%,100%{opacity:1;}50%{opacity:0.2;}}
+  /* il quadrante si adatta all'altezza dello schermo, così 2 file stanno senza scorrere */
+  .th{display:block;margin:2px auto;width:clamp(160px,calc((100vh - 270px) / 2),300px);max-width:100%;height:auto;}
+  .ft{font-size:0.7rem;color:#777;min-height:1.1em;}
+  .lks{margin-top:2px;}
+  .lk{background:none;border:0;color:var(--mut);font-size:0.72rem;cursor:pointer;padding:2px 8px;text-decoration:underline;}
+  .sec{display:none;} .sec.open{display:block;}
+  .pal{text-align:left;font-size:0.8rem;color:#aaa;padding:4px 10px;}
+  .cr{display:flex;justify-content:space-between;align-items:center;margin:6px 0;}
+  .cr input[type=color]{width:56px;height:28px;border:0;background:none;padding:0;}
+  .cr input[type=text],.cr input[type=password]{background:#222;color:#eee;border:1px solid #444;border-radius:6px;padding:5px;width:150px;font-size:0.8rem;}
+  .cr input[type=number]{background:#222;color:#eee;border:1px solid #444;border-radius:6px;padding:5px;width:70px;font-size:0.8rem;}
+  .pal button{background:#333;color:#eee;border:0;border-radius:8px;padding:8px 12px;margin-top:6px;font-size:0.8rem;cursor:pointer;}
+  .nota{font-size:0.7rem;color:var(--mut);margin-top:4px;}
+  pre{font-size:0.7rem;color:#aaa;background:#151515;border-radius:6px;padding:6px;white-space:pre-wrap;word-break:break-all;margin:4px 6px 0 6px;text-align:left;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h3>Temperature di Casa Felizzano</h3>
+  <div class="bar">
+    <span id="stato">in attesa...</span>
+    <span>Aggiornamento ogni <b id="ivl">10</b> s</span>
+    <button onclick="aggiornaTutto(true)">Aggiorna ora</button>
+  </div>
+  <div class="grid" id="grid"></div>
+</div>
+
+<script>
+// ============ CONFIGURAZIONE ============
+var INTERVALLO_S        = 10;   // secondi tra due letture dei dispositivi di casa
+var TIMEOUT_MS          = 4000; // attesa massima per ogni dispositivo
+var CAMPER_INTERVALLO_S = 60;   // secondi tra due letture di ThingSpeak (camper)
+var CAMPER_ETA_MAX_MIN  = 15;   // oltre questi minuti il dato del camper è considerato vecchio
+
+// col: posizione della temperatura nel testo separato da virgole (se la risposta è JSON si usa il campo "temp")
+var SENSORI = [
+  { id:'est',    nome:'Cucina',          ip:'192.168.1.188', path:'/data', col:0 },
+  { id:'int',    nome:'Portico',          ip:'192.168.1.188', path:'/data', col:2 },
+  { id:'s159',   nome:'Camera Letto', ip:'192.168.1.159', path:'/csv'  },
+  { id:'camper', nome:'Camper',           tipo:'ts' },  // ThingSpeak: canale "interni", campo 1
+  { id:'s110',   nome:'Stufa Pellet',      ip:'192.168.1.110', path:'/temp' },
+  { id:'s111',   nome:'Caldaia',          ip:'192.168.1.111', path:'/temp' }
+];
+// ========================================
+
+var NS = 'http://www.w3.org/2000/svg', G = {};
+var DEF = {brand:'#222222', num:'#111111', tick:'#111111', needle:'#111111', frame:'#111111', bgT:'#f5f5f5', bgB:'#c8c8c8', bgO:1, ring:'#8a8a8a'};
+var NAMES = {brand:'Colore testo interno', num:'Numeri del quadrante', tick:'Tacche', needle:'Lancetta termometro', frame:'Cornice esterna', bgT:'Sfondo alto', bgB:'Sfondo basso', ring:'Cerchi sottili (interno ed esterno)'};
+
+function E(p,n,a){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e;}
+function pt(cx,cy,r,a){var t=a*Math.PI/180;return[cx+r*Math.sin(t),cy-r*Math.cos(t)];}
+function tk(s,c,cx,cy,r1,r2,a,w){var p=pt(cx,cy,r1,a),q=pt(cx,cy,r2,a);E(s,'line',{x1:p[0],y1:p[1],x2:q[0],y2:q[1],stroke:c.tick,'stroke-width':w});}
+function tx(s,c,cx,cy,r,a,t,z){var p=pt(cx,cy,r,a);var e=E(s,'text',{x:p[0],y:p[1]+z*0.35,'text-anchor':'middle','font-size':z,'font-weight':'bold',fill:c.num});e.textContent=t;}
+function ta(t){return t*2.8;}
+function num(x){var n=parseFloat(String(x).replace(',','.'));return isNaN(n)?NaN:n;}
+function fmt(n){return n.toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1});}
+function ora(){return new Date().toLocaleTimeString('it-IT');}
+
+// ---- colori e tipo di lancetta, salvati nel browser (uno per gauge) ----
+function chiave(id){return 'ths_'+id;}
+function ldC(id){
+  var c={},k,s={};
+  for(k in DEF)c[k]=DEF[k];
+  try{s=JSON.parse(localStorage.getItem(chiave(id))||'{}');}catch(e){}
+  s=s||{};
+  for(k in DEF)if(/^#[0-9a-f]{6}$/i.test(s[k]||''))c[k]=s[k];
+  if(typeof s.bgO==='number'&&s.bgO>=0&&s.bgO<=1)c.bgO=s.bgO;
+  return c;
+}
+function svC(id){try{localStorage.setItem(chiave(id),JSON.stringify(Object.assign({N:G[id].N,T:G[id].T,F:G[id].F},G[id].C)));}catch(e){}}
+
+// ---- lancetta: 0 linea, 1 poligonale, 2 pallino, 3 ago sottile ----
+function ndl(g,c,t){
+  while(g.firstChild)g.removeChild(g.firstChild);
+  if(t==0){
+    E(g,'line',{x1:150,y1:150,x2:150,y2:40,stroke:c.needle,'stroke-width':3,'stroke-linecap':'round'});
+    E(g,'line',{x1:150,y1:150,x2:150,y2:172,stroke:c.needle,'stroke-width':3});
+    E(g,'circle',{cx:150,cy:150,r:7,fill:c.needle});
+  }else if(t==1){
+    E(g,'polygon',{points:'146,155 154,155 151,40 149,40',fill:c.needle});
+    E(g,'line',{x1:150,y1:150,x2:150,y2:175,stroke:c.needle,'stroke-width':2});
+    E(g,'circle',{cx:150,cy:150,r:7,fill:c.needle});
+  }else if(t==2){
+    E(g,'line',{x1:150,y1:150,x2:150,y2:46,stroke:c.needle,'stroke-width':4,'stroke-linecap':'round'});
+    E(g,'circle',{cx:150,cy:46,r:4,fill:c.needle});
+    E(g,'line',{x1:150,y1:150,x2:150,y2:170,stroke:c.needle,'stroke-width':3});
+    E(g,'circle',{cx:150,cy:150,r:7,fill:c.needle});
+  }else{
+    E(g,'line',{x1:150,y1:150,x2:150,y2:42,stroke:c.needle,'stroke-width':2,'stroke-linecap':'round'});
+    E(g,'line',{x1:150,y1:150,x2:150,y2:185,stroke:c.needle,'stroke-width':2});
+    E(g,'circle',{cx:150,cy:150,r:5,fill:c.needle});
+  }
+}
+
+// ---- disegno del quadrante (solo temperatura, il valore è scritto nella parte bassa) ----
+function bld(id){
+  var s=document.getElementById('s_'+id),c=G[id].C,t,f,a,g;
+  while(s.firstChild)s.removeChild(s.firstChild);
+  var df=E(s,'defs',{});
+  var lg=E(df,'linearGradient',{id:'grad_'+id,x1:'0',y1:'0',x2:'0',y2:'1'});
+  E(lg,'stop',{offset:'0','stop-color':c.bgT,'stop-opacity':c.bgO});
+  E(lg,'stop',{offset:'1','stop-color':c.bgB,'stop-opacity':c.bgO});
+  E(s,'circle',{cx:150,cy:150,r:148,fill:'none',stroke:c.ring,'stroke-width':2});
+  E(s,'circle',{cx:150,cy:150,r:146.5,fill:c.frame});
+  E(s,'circle',{cx:150,cy:150,r:138,fill:'url(#grad_'+id+')'});
+  E(s,'circle',{cx:150,cy:150,r:136,fill:'none',stroke:c.ring,'stroke-width':2});
+  for(t=-40;t<=50;t++){
+    if(t%10==0){tk(s,c,150,150,136,122,ta(t),2.5);tx(s,c,150,150,108,ta(t),t,17);}
+    else if(t%5==0)tk(s,c,150,150,136,127,ta(t),1.8);
+    else tk(s,c,150,150,136,131,ta(t),1);
+  }
+  for(f=-40;f<=120;f+=5){
+    a=ta((f-32)/1.8);
+    if(f%20==0){tk(s,c,150,150,88,81,a,1.5);tx(s,c,150,150,72,a,f,8);}
+    else tk(s,c,150,150,88,84,a,0.8);
+  }
+  tx(s,c,150,150,98,180,'THERMOMETER',9);
+  
+  // Testo interno in corsivo
+  if(G[id].T){
+    var bt=E(s,'text',{x:150,y:115,'text-anchor':'middle','font-size':G[id].F,'font-style':'italic','font-family':"Georgia,'Times New Roman',serif",'letter-spacing':0.5,fill:c.brand});
+    bt.textContent=G[id].T;
+  }
+
+  E(s,'text',{id:'val_'+id,x:150,y:224,'text-anchor':'middle','font-size':34,'font-weight':'bold',fill:c.num});
+  g=E(s,'g',{id:'nd_'+id});
+  ndl(g,c,G[id].N);
+  pos(id);
+  showVal(id);
+}
+function pos(id){
+  var o=G[id],g=document.getElementById('nd_'+id);
+  if(o.t===null){g.setAttribute('visibility','hidden');return;}   // nessuna lettura valida ancora
+  g.setAttribute('visibility','visible');
+  g.setAttribute('transform','rotate('+ta(Math.max(-40,Math.min(50,o.t)))+' 150 150)');
+}
+function showVal(id){
+  var e=document.getElementById('val_'+id),o=G[id];
+  if(!e)return;
+  e.textContent=o.disp;
+  e.setAttribute('fill',o.cold?'#1e6fd9':o.C.num);
+  e.setAttribute('opacity',o.stale?0.4:1);
+}
+
+// ---- pannello colori ----
+function ui(id){
+  var p=document.getElementById('p_'+id),k,b;
+  G[id].I={};
+  var sr=document.createElement('label');sr.className='cr';
+  var ssp=document.createElement('span');ssp.textContent='Tipo lancetta';
+  var sel=document.createElement('select');
+  sel.style.cssText='background:#222;color:#eee;border:1px solid #444;border-radius:6px;padding:4px;font-size:0.8rem;';
+  ['Linea','Poligonale','Pallino','Ago sottile'].forEach(function(n,i){
+    var o=document.createElement('option');o.value=i;o.textContent=n;
+    if(i===G[id].N)o.selected=true;
+    sel.appendChild(o);
+  });
+  sel.onchange=function(){G[id].N=parseInt(sel.value);svC(id);bld(id);};
+  sr.appendChild(ssp);sr.appendChild(sel);p.appendChild(sr);
+  
+  var tr=document.createElement('label');tr.className='cr';
+  var tsp=document.createElement('span');tsp.textContent='Testo interno (max 12)';
+  var ti=document.createElement('input');ti.type='text';ti.maxLength=12;ti.value=G[id].T;
+  ti.oninput=function(){G[id].T=ti.value.slice(0,12);svC(id);bld(id);};
+  tr.appendChild(tsp);tr.appendChild(ti);p.appendChild(tr);
+  
+  var fr=document.createElement('label');fr.className='cr';
+  var fsp=document.createElement('span');fsp.textContent='Dimensione testo (6-40)';
+  var fi=document.createElement('input');fi.type='number';fi.min='6';fi.max='40';fi.step='1';fi.value=G[id].F;
+  fi.oninput=function(){var v=parseFloat(fi.value);if(!isNaN(v)){G[id].F=Math.max(6,Math.min(40,v));svC(id);bld(id);}};
+  fr.appendChild(fsp);fr.appendChild(fi);p.appendChild(fr);
+  
+  for(k in NAMES)(function(k){
+    var r=document.createElement('label'),sp=document.createElement('span'),i=document.createElement('input');
+    r.className='cr';sp.textContent=NAMES[k];i.type='color';i.value=G[id].C[k];
+    i.oninput=function(){G[id].C[k]=i.value;svC(id);bld(id);};
+    r.appendChild(sp);r.appendChild(i);p.appendChild(r);G[id].I[k]=i;
+    if(k=='bgB'){
+      var or=document.createElement('label');or.className='cr';
+      var osp=document.createElement('span');osp.textContent='Trasparenza sfondo';
+      var oi=document.createElement('input');oi.type='range';oi.min='0';oi.max='100';oi.step='1';
+      oi.value=Math.round(G[id].C.bgO*100);oi.style.width='90px';
+      oi.oninput=function(){G[id].C.bgO=parseInt(oi.value)/100;svC(id);bld(id);};
+      or.appendChild(osp);or.appendChild(oi);p.appendChild(or);G[id].I.bgO=oi;
+    }
+  })(k);
+  b=document.createElement('button');b.textContent='Ripristina colori';
+  b.onclick=function(){
+    for(var k2 in DEF){
+      G[id].C[k2]=DEF[k2];
+      if(k2=='bgO'){G[id].I.bgO.value=Math.round(DEF.bgO*100);}
+      else if(G[id].I[k2]){G[id].I[k2].value=DEF[k2];}
+    }
+    svC(id);bld(id);
+  };
+  p.appendChild(b);
+}
+
+// ---- schede ----
+function togg(id,k){
+  ['p','q','r'].forEach(function(x){
+    var e=document.getElementById('sec_'+x+'_'+id);
+    if(!e)return;
+    if(x===k)e.classList.toggle('open'); else e.classList.remove('open');
+  });
+}
+function lk(id,k,txt){var b=document.createElement('button');b.className='lk';b.textContent=txt;b.onclick=function(){togg(id,k);};return b;}
+
+function costruisci(){
+  var g=document.getElementById('grid');
+  SENSORI.forEach(function(s){
+    var ts=(s.tipo==='ts');
+    var d=document.createElement('div');
+    d.className='box';
+    d.innerHTML=
+      '<div class="head"><span class="title">'+s.nome+'</span><span class="dot" id="d_'+s.id+'"></span></div>'+
+      '<svg class="th" id="s_'+s.id+'" viewBox="0 0 300 300"></svg>'+
+      '<div class="ft" id="f_'+s.id+'">in attesa...</div>'+
+      '<div class="lks"></div>'+
+      '<div class="sec" id="sec_p_'+s.id+'"><div class="pal" id="p_'+s.id+'"></div></div>'+
+      (ts?'<div class="sec" id="sec_q_'+s.id+'"><div class="pal" id="q_'+s.id+'"></div></div>':'')+
+      '<div class="sec" id="sec_r_'+s.id+'"><pre id="r_'+s.id+'">-</pre></div>';
+    g.appendChild(d);
+    var lks=d.querySelector('.lks');
+    lks.appendChild(lk(s.id,'p','Testo e colori'));
+    if(ts)lks.appendChild(lk(s.id,'q','Canale'));
+    lks.appendChild(lk(s.id,'r','Grezza'));
+    var sv={};
+    try{sv=JSON.parse(localStorage.getItem(chiave(s.id))||'{}')||{};}catch(e){}
+    G[s.id]={C:ldC(s.id),N:(typeof sv.N==='number'?sv.N:1),T:(typeof sv.T==='string'?sv.T.slice(0,12):s.nome.slice(0,12)),F:(typeof sv.F==='number'&&sv.F>=6&&sv.F<=40?sv.F:14),t:null,disp:'--',cold:false,stale:false};
+    ui(s.id);bld(s.id);
+    if(ts)uiCamper();
+  });
+}
+
+// ---- aggiorna scheda: r = {ok, t, foot, raw} ----
+function applica(id,r){
+  var dot=document.getElementById('d_'+id),f=document.getElementById('f_'+id);
+  document.getElementById('r_'+id).textContent=r.raw;
+  if(r.t!==null&&r.t!==undefined&&!isNaN(r.t)){
+    G[id].t=r.t;G[id].disp=fmt(r.t)+'\u00b0';G[id].cold=(r.t<0);pos(id);
+  }
+  G[id].stale=!r.ok;
+  showVal(id);
+  dot.className='dot '+(r.ok?'on':'off');
+  var s=SENSORI.find(function(x){return x.id===id;});
+  var ipStr=s.tipo==='ts'?'ThingSpeak':(s.ip?s.ip+s.path:'');
+  f.textContent=ipStr+(ipStr?'  ':'')+r.foot;
+}
+
+// ---- dispositivi di casa ----
+function leggi(txt,s){
+  var o=null,t=NaN,msg='',valid=true;
+  try{o=JSON.parse(txt);}catch(e){}
+  if(o&&typeof o==='object'){
+    var v=(o.temp!==undefined)?o.temp:(o.temperatura!==undefined?o.temperatura:(o.t!==undefined?o.t:o.temperature));
+    t=num(v);
+    if(o.ok===false){valid=false;msg='lettura non valida';}
+    if(o.rssi!==undefined)msg+=(msg?' \u2022 ':'')+'RSSI '+o.rssi+' dBm';
+  }else{
+    var p=txt.trim().split(/[;,\s]+/).map(num);
+    t=p[s.col!==undefined?s.col:0];
+  }
+  return {t:t,valid:valid,msg:msg};
+}
+
+function mostra(s,ok,txt){
+  var r=(txt!==null)?leggi(txt,s):null,o;
+  if(ok&&r&&r.valid&&!isNaN(r.t)){
+    o={ok:true,t:r.t,foot:'agg. '+ora()+(r.msg?' \u2022 '+r.msg:''),raw:txt};
+  }else{
+    var m=(txt===null)?'nessuna risposta (spento, rete o CORS)':
+          (!ok?'il dispositivo segnala un errore (vedi Grezza)':
+          (r&&!r.valid?r.msg:'risposta non riconosciuta (vedi Grezza)'));
+    o={ok:false,t:null,foot:m,raw:(txt===null?'(nessuna risposta)':txt)};
+  }
+  applica(s.id,o);
+}
+
+function leggiGruppo(lista){
+  var s0=lista[0],ctrl=new AbortController();
+  var to=setTimeout(function(){ctrl.abort();},TIMEOUT_MS);
+  return fetch('http://'+s0.ip+s0.path,{signal:ctrl.signal,cache:'no-store'})
+    .then(function(r){return r.text().then(function(t){return {ok:r.ok,txt:t};});})
+    .then(function(x){clearTimeout(to);lista.forEach(function(s){mostra(s,x.ok,x.txt);});return x.ok;})
+    .catch(function(){clearTimeout(to);lista.forEach(function(s){mostra(s,false,null);});return false;});
+}
+
+// ---- camper: ThingSpeak, canale "interni", campo 1 (stesso metodo di camper1.html) ----
+var camperUltimo=0,camperBusy=false,camperOk=false;
+function cfgCamper(){
+  var c={};
+  try{c=JSON.parse(localStorage.getItem('ths_camper_cfg')||'{}')||{};}catch(e){}
+  if(!c.id){   // se la pagina del camper è stata usata in questo browser, può già esserci l'ID del canale 2
+    try{var v=JSON.parse(localStorage.getItem('camperCfg_v3')||'{}')||{};if(v.id2)c={id:v.id2,key:v.key2||''};}catch(e){}
+  }
+  return {id:String(c.id||'').trim(),key:String(c.key||'').trim()};
+}
+function uiCamper(){
+  var q=document.getElementById('q_camper'),c=cfgCamper();
+  q.innerHTML=
+    '<label class="cr"><span>Channel ID (interni)</span><input type="text" id="c_id" inputmode="numeric" autocomplete="off"></label>'+
+    '<label class="cr"><span>Read API Key</span><input type="password" id="c_key" autocomplete="new-password"></label>'+
+    '<div class="nota">ID e chiave restano salvati solo in questo browser. Lascia vuota la chiave se il canale è pubblico. Il valore letto è il campo 1.</div>'+
+    '<button id="c_sv">Salva e leggi</button>';
+  document.getElementById('c_id').value=c.id;
+  document.getElementById('c_key').value=c.key;
+  document.getElementById('c_sv').onclick=function(){
+    try{localStorage.setItem('ths_camper_cfg',JSON.stringify({id:document.getElementById('c_id').value.trim(),key:document.getElementById('c_key').value.trim()}));}catch(e){}
+    leggiCamper(true);
+  };
+  if(!c.id)togg('camper','q');
+}
+function leggiCamper(forza){
+  if(camperBusy)return Promise.resolve(camperOk);
+  if(!forza&&Date.now()-camperUltimo<CAMPER_INTERVALLO_S*1000)return Promise.resolve(camperOk);
+  var c=cfgCamper();
+  if(!c.id){
+    applica('camper',{ok:false,t:null,foot:'inserisci il Channel ID in "Canale"',raw:'(credenziali mancanti)'});
+    camperOk=false;return Promise.resolve(false);
+  }
+  camperBusy=true;
+  var url='https://api.thingspeak.com/channels/'+encodeURIComponent(c.id)+'/feeds.json?results=40'+(c.key?'&api_key='+encodeURIComponent(c.key):'');
+  var ctrl=new AbortController(),to=setTimeout(function(){ctrl.abort();},8000);
+  return fetch(url,{signal:ctrl.signal,cache:'no-store'})
+    .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(function(j){
+      clearTimeout(to);
+      var f=(j.feeds||[]).filter(function(x){return !isNaN(num(x.field1));});
+      if(!f.length)throw new Error('nessun dato nel campo 1');
+      var last=f[f.length-1],t=num(last.field1);
+      var eta=(Date.now()-new Date(last.created_at).getTime())/60000;
+      var quando=new Date(last.created_at).toLocaleString('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+      var vecchio=eta>CAMPER_ETA_MAX_MIN;
+      applica('camper',{ok:!vecchio,t:t,foot:'agg. '+quando+(vecchio?' \u2022 dato vecchio':''),raw:JSON.stringify(last)});
+      camperOk=!vecchio;camperBusy=false;camperUltimo=Date.now();return camperOk;
+    })
+    .catch(function(e){
+      clearTimeout(to);
+      var m=(e.name==='AbortError')?'ThingSpeak non risponde':e.message;
+      applica('camper',{ok:false,t:null,foot:m+' (controlla "Canale")',raw:'(errore: '+m+')'});
+      camperOk=false;camperBusy=false;camperUltimo=Date.now();return false;
+    });
+}
+
+// ---- ciclo di aggiornamento ----
+function aggiornaTutto(forza){
+  var gruppi={},k;
+  SENSORI.forEach(function(s){
+    if(s.tipo==='ts')return;
+    k=s.ip+s.path;(gruppi[k]=gruppi[k]||[]).push(s);   // una sola richiesta per indirizzo
+  });
+  var chiavi=Object.keys(gruppi);
+  var ps=chiavi.map(function(k){return leggiGruppo(gruppi[k]);});
+  ps.push(leggiCamper(forza));
+  Promise.all(ps).then(function(res){
+    var okc=0;
+    chiavi.forEach(function(k,i){if(res[i])okc+=gruppi[k].length;});
+    if(res[res.length-1])okc+=1;
+    document.getElementById('stato').textContent=okc+' di '+SENSORI.length+' gauge aggiornati \u2022 '+ora();
+  });
+}
+
+document.getElementById('ivl').textContent=INTERVALLO_S;
+costruisci();
+aggiornaTutto(true);
+setInterval(function(){aggiornaTutto(false);},INTERVALLO_S*1000);
+</script>
+</body>
+</html>
