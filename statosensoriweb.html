@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitoraggio Sensori e Configurazione Dispositivi</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #1a1d24;
+    --card-border: #262a33;
+    --text: #e6e6e6;
+    --muted: #7a808c;
+    --green-glow: #69f0ae;
+    --red-glow: #ff5252;
+    --accent: #64b5f6;
+  }
+  html { background: var(--bg); }
+  body {
+    font-family: -apple-system, "Segoe UI", Arial, sans-serif;
+    margin: 0 auto;
+    padding: 16px;
+    max-width: 1280px;
+    box-sizing: border-box;
+    color: var(--text);
+    min-height: 100vh;
+  }
+  h1 { font-size: 1.3em; margin: 0 0 14px; color: #fff; font-weight: 600; letter-spacing: .3px; }
+  h2 { font-size: .85em; margin: 22px 0 10px; color: var(--muted);
+       text-transform: uppercase; letter-spacing: 1.5px; font-weight: 600; }
+
+  .top-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 16px;
+  }
+  .top-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+  }
+  .ctrl-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: .88em;
+  }
+  .ctrl-item label { color: var(--muted); font-weight: 600; }
+
+  .tabs { display: flex; gap: 8px; }
+  .tab-btn {
+    padding: 8px 16px;
+    border: 1px solid #2f3540;
+    border-radius: 8px;
+    background: #232833;
+    color: var(--text);
+    font-size: .88em;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+  }
+  .tab-btn:hover { background: #2f3540; border-color: #3a4150; }
+  .tab-btn.active {
+    background: #1565c0;
+    border-color: #1e88e5;
+    color: #fff;
+  }
+
+  .riga {
+    display: flex; justify-content: space-between; align-items: center;
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 8px;
+  }
+  .nome { font-weight: 600; color: #fff; }
+  .sub  { font-size: .78em; color: var(--muted); margin-top: 3px; }
+
+  .badge {
+    position: relative;
+    color: var(--text);
+    background: #22262f;
+    border: 1px solid var(--card-border);
+    border-radius: 24px;
+    padding: 8px 16px 8px 34px;
+    font-weight: 600;
+    font-size: .85em;
+    white-space: nowrap;
+    margin-left: 8px;
+    letter-spacing: .5px;
+  }
+  .badge::before {
+    content: '';
+    position: absolute;
+    left: 12px; top: 50%;
+    transform: translateY(-50%);
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: var(--muted);
+    box-sizing: border-box;
+  }
+  .badge.aperta, .badge.spento, .badge.allarme { color: var(--red-glow); }
+  .badge.aperta::before, .badge.spento::before, .badge.allarme::before {
+    background: var(--red-glow);
+    animation: pulse-red 1.6s infinite;
+  }
+  .badge.chiusa, .badge.attivo, .badge.ok { color: var(--green-glow); }
+  .badge.chiusa::before, .badge.attivo::before, .badge.ok::before {
+    background: var(--green-glow);
+    animation: pulse-green 1.6s infinite;
+  }
+  .badge.sconosciuto, .badge.nd { color: var(--muted); }
+
+  @keyframes pulse-green {
+    0%   { box-shadow: 0 0 0 0   rgba(105, 240, 174, .75); }
+    70%  { box-shadow: 0 0 0 12px rgba(105, 240, 174, 0); }
+    100% { box-shadow: 0 0 0 0   rgba(105, 240, 174, 0); }
+  }
+  @keyframes pulse-red {
+    0%   { box-shadow: 0 0 0 0   rgba(255, 82, 82, .75); }
+    70%  { box-shadow: 0 0 0 12px rgba(255, 82, 82, 0); }
+    100% { box-shadow: 0 0 0 0   rgba(255, 82, 82, 0); }
+  }
+
+  .colonne {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+  }
+  .col-sens, .col-disp {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  @media (max-width: 600px) {
+    .colonne { flex-direction: column; }
+    .col-sens, .col-disp { width: 100%; }
+  }
+
+  .cfg-box {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .cfg-desc {
+    font-size: .88em;
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 0 0 14px;
+  }
+  .table-wrap { overflow-x: auto; }
+  table.cfg-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #14171d;
+    border: 1px solid var(--card-border);
+  }
+  table.cfg-table th, table.cfg-table td {
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--card-border);
+    text-align: left;
+    font-size: .85em;
+    white-space: nowrap;
+  }
+  table.cfg-table th {
+    background: #1e232c;
+    color: #fff;
+    font-weight: 600;
+  }
+  table.cfg-table td.center, table.cfg-table th.center { text-align: center; }
+
+  input[type="text"], input[type="number"] {
+    background: #0f1115;
+    border: 1px solid #2f3540;
+    color: var(--text);
+    border-radius: 5px;
+    padding: 5px 7px;
+    font-size: .88em;
+  }
+  input[type="text"]:focus, input[type="number"]:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--green-glow);
+    cursor: pointer;
+    vertical-align: middle;
+  }
+  .ts-disabled { opacity: .4; }
+
+  .btn-save {
+    margin-top: 16px;
+    padding: 10px 22px;
+    font-size: .95em;
+    font-weight: 600;
+    border: 0;
+    border-radius: 6px;
+    background: #1565c0;
+    color: #fff;
+    cursor: pointer;
+  }
+  .btn-save:hover { background: #1976d2; }
+  .ok-msg { color: var(--green-glow); font-weight: 600; margin-left: 12px; font-size: .9em; }
+
+  #agg { font-size: .78em; color: var(--muted); margin-top: 16px; }
+  #err { color: var(--red-glow); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<h1>Stato finestre e microcontrollori</h1>
+
+<div class="top-bar">
+  <div class="top-controls">
+    <div class="ctrl-item">
+      <label for="numDisp">Dispositivi da controllare:</label>
+      <input type="number" id="numDisp" min="1" max="18" value="11" style="width:68px" onchange="cambiaNumeroDispositivi()">
+    </div>
+    <div class="ctrl-item">
+      <label for="espIp">IP Ponte ESP8266:</label>
+      <input type="text" id="espIp" placeholder="es. 192.168.1.210" style="width:140px" onchange="salvaTutto(false); aggiorna();">
+    </div>
+  </div>
+  <div class="tabs">
+    <button class="tab-btn active" id="btnStato" onclick="mostraVista('stato')">Stato &amp; Sensori</button>
+    <button class="tab-btn" id="btnConfig" onclick="mostraVista('config')">Configurazione dispositivi</button>
+  </div>
+</div>
+
+<!-- VISTA STATO -->
+<div id="vistaStato">
+  <div id="sezioneTS" style="display:none;">
+    <h2>Controllo ThingSpeak (Field 1 &gt; 6 min)</h2>
+    <div id="boxStatoTS"></div>
+  </div>
+
+  <div class="colonne">
+    <div class="col-sens">
+      <h2>Sensori</h2>
+      <div id="sensori"></div>
+    </div>
+    <div class="col-disp">
+      <h2>Microcontrollori</h2>
+      <div id="disp"></div>
+    </div>
+  </div>
+</div>
+
+<!-- VISTA CONFIGURAZIONE -->
+<div id="vistaConfig" style="display:none;">
+  <div class="cfg-box">
+    <h2 style="margin-top:0">Configurazione dispositivi</h2>
+    <p class="cfg-desc">
+      Fino a 18 microcontrollori (il numero attivo è impostato in alto). Uno slot con l'IP vuoto viene ignorato.
+      Spunta <b>Sottorete</b> per i dispositivi dietro un altro router.
+      Spunta <b>HTTP 200</b> per controllare con richiesta HTTP (<code>GET http://IP/</code>) invece del ping.
+      Spunta <b>ThingSpeak</b> per verificare con <b>Channel ID</b> e <b>Token</b> se l'ultimo dato sul Field 1 è più vecchio o più giovane di <b>6 minuti</b> (se più vecchio di 6 minuti: allarme e LED rosso).
+    </p>
+
+    <div class="table-wrap">
+      <table class="cfg-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>IP</th>
+            <th>Nome</th>
+            <th class="center">Sottorete</th>
+            <th class="center">HTTP 200</th>
+            <th>Sensore 1</th>
+            <th>Sensore 2</th>
+            <th class="center">ThingSpeak</th>
+            <th>Channel ID</th>
+            <th>Read Token</th>
+          </tr>
+        </thead>
+        <tbody id="tbodyCfg"></tbody>
+      </table>
+    </div>
+
+    <button class="btn-save" onclick="salvaTutto(true)">Salva configurazione</button>
+    <span id="msgSalvato" class="ok-msg"></span>
+  </div>
+</div>
+
+<div id="agg"></div>
+
+<script>
+const N_MAX = 18;
+const SOGLIA_SECONDI = 6 * 60; // 6 minuti = 360 secondi
+
+const DEFAULT_ROWS = [
+  { ip: "192.168.1.211", nome: "Arduino Sala",          sub: false, http: false, s1: "Finestra Sala", s2: "Portafinestra Sala", ts: false, ch: "", tok: "" },
+  { ip: "192.168.1.212", nome: "Arduino Cucina",        sub: false, http: false, s1: "Finestra Cucina", s2: "Portafinestra Cucina", ts: false, ch: "", tok: "" },
+  { ip: "192.168.1.213", nome: "Arduino Letto",         sub: false, http: false, s1: "Portafinestra Camera Letto Matrimoniale", s2: "", ts: false, ch: "", tok: "" },
+  { ip: "192.168.2.150", nome: "ESP66 PortoneGarage",   sub: true,  http: false, s1: "Portone Garage", s2: "", ts: false, ch: "", tok: "" },
+  { ip: "192.168.1.114", nome: "ESP8266 Pianoforte",    sub: false, http: false, s1: "Pianoforte", s2: "", ts: false, ch: "", tok: "" },
+  { ip: "192.168.1.115", nome: "ESP8266 Bagnonuovo",    sub: false, http: false, s1: "Persiana Bagno Nuovo", s2: "", ts: false, ch: "", tok: "" },
+  { ip: "192.168.1.113", nome: "ESP66 Lolli e Letto",   sub: false, http: false, s1: "Persiana Lorenzo", s2: "Persiana Letto Matrimoniale", ts: false, ch: "", tok: "" },
+  { ip: "192.168.1.168", nome: "Caldaia",               sub: false, http: true,  s1: "", s2: "", ts: false, ch: "", tok: "" },
+  { ip: "192.168.1.159", nome: "Relè pompa",            sub: false, http: true,  s1: "", s2: "", ts: false, ch: "", tok: "" },
+  { ip: "192.168.1.158", nome: "Cronotermostato",       sub: false, http: true,  s1: "", s2: "", ts: false, ch: "", tok: "" },
+  { ip: "192.168.1.110", nome: "SmartPlug Stufa",       sub: false, http: true,  s1: "", s2: "", ts: false, ch: "", tok: "" }
+];
+
+function creaRigaVuota() {
+  return { ip: "", nome: "", sub: false, http: false, s1: "", s2: "", ts: false, ch: "", tok: "" };
+}
+
+function getStatoIniziale() {
+  let righe = [];
+  for (let i = 0; i < N_MAX; i++) {
+    righe.push(DEFAULT_ROWS[i] ? { ...DEFAULT_ROWS[i] } : creaRigaVuota());
+  }
+  return {
+    numDisp: 11,
+    espIp: "192.168.1.210",
+    righe
+  };
+}
+
+let statoApp = getStatoIniziale();
+
+function caricaSalvati() {
+  const raw = localStorage.getItem("esp_bridge_cfg_v5");
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw);
+    statoApp = {
+      ...getStatoIniziale(),
+      ...parsed,
+      righe: Array.from({ length: N_MAX }, (_, i) => ({
+        ...creaRigaVuota(),
+        ...(parsed.righe && parsed.righe[i] ? parsed.righe[i] : {})
+      }))
+    };
+  } catch (e) {}
+}
+
+function costruisciTabellaConfig() {
+  const tbody = document.getElementById("tbodyCfg");
+  let html = "";
+  for (let i = 0; i < N_MAX; i++) {
+    const r = statoApp.righe[i];
+    const disabilitato = (i >= statoApp.numDisp) ? 'style="opacity:.35"' : '';
+    const tsClass = r.ts ? "" : "ts-disabled";
+    html += `
+      <tr ${disabilitato}>
+        <td>${i + 1}</td>
+        <td><input type="text" id="ip_${i}" size="14" maxlength="15" value="${esc(r.ip)}"></td>
+        <td><input type="text" id="nome_${i}" size="18" maxlength="19" value="${esc(r.nome)}"></td>
+        <td class="center"><input type="checkbox" id="sub_${i}" ${r.sub ? "checked" : ""}></td>
+        <td class="center"><input type="checkbox" id="http_${i}" ${r.http ? "checked" : ""}></td>
+        <td><input type="text" id="s1_${i}" size="22" maxlength="39" value="${esc(r.s1)}"></td>
+        <td><input type="text" id="s2_${i}" size="22" maxlength="39" value="${esc(r.s2)}"></td>
+        <td class="center"><input type="checkbox" id="ts_${i}" ${r.ts ? "checked" : ""} onchange="toggleRigaTS(${i})"></td>
+        <td><input type="text" id="ch_${i}" class="${tsClass}" size="9" placeholder="Channel ID" value="${esc(r.ch)}" ${r.ts ? "" : "disabled"}></td>
+        <td><input type="text" id="tok_${i}" class="${tsClass}" size="14" placeholder="Read API Key" value="${esc(r.tok)}" ${r.ts ? "" : "disabled"}></td>
+      </tr>`;
+  }
+  tbody.innerHTML = html;
+}
+
+function toggleRigaTS(i) {
+  const checked = document.getElementById("ts_" + i).checked;
+  const chEl = document.getElementById("ch_" + i);
+  const tokEl = document.getElementById("tok_" + i);
+  chEl.disabled = !checked;
+  tokEl.disabled = !checked;
+  chEl.classList.toggle("ts-disabled", !checked);
+  tokEl.classList.toggle("ts-disabled", !checked);
+}
+
+function leggiFormConfig() {
+  let n = parseInt(document.getElementById("numDisp").value, 10);
+  if (isNaN(n) || n < 1) n = 1;
+  if (n > N_MAX) n = N_MAX;
+  statoApp.numDisp = n;
+  statoApp.espIp = document.getElementById("espIp").value.trim();
+
+  for (let i = 0; i < N_MAX; i++) {
+    if (!document.getElementById("ip_" + i)) continue;
+    statoApp.righe[i] = {
+      ip: document.getElementById("ip_" + i).value.trim(),
+      nome: document.getElementById("nome_" + i).value.trim(),
+      sub: document.getElementById("sub_" + i).checked,
+      http: document.getElementById("http_" + i).checked,
+      s1: document.getElementById("s1_" + i).value.trim(),
+      s2: document.getElementById("s2_" + i).value.trim(),
+      ts: document.getElementById("ts_" + i).checked,
+      ch: document.getElementById("ch_" + i).value.trim(),
+      tok: document.getElementById("tok_" + i).value.trim()
+    };
+  }
+}
+
+function salvaTutto(mostraConferma) {
+  leggiFormConfig();
+  localStorage.setItem("esp_bridge_cfg_v5", JSON.stringify(statoApp));
+  if (mostraConferma) {
+    const m = document.getElementById("msgSalvato");
+    m.textContent = "Configurazione salvata.";
+    setTimeout(() => { m.textContent = ""; }, 2500);
+    aggiorna();
+  }
+}
+
+function cambiaNumeroDispositivi() {
+  salvaTutto(false);
+  costruisciTabellaConfig();
+  aggiorna();
+}
+
+function mostraVista(vista) {
+  const isStato = (vista === "stato");
+  document.getElementById("vistaStato").style.display = isStato ? "block" : "none";
+  document.getElementById("vistaConfig").style.display = isStato ? "none" : "block";
+  document.getElementById("btnStato").classList.toggle("active", isStato);
+  document.getElementById("btnConfig").classList.toggle("active", !isStato);
+  if (isStato) aggiorna();
+}
+
+function esc(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function durata(s) {
+  if (s < 0) return "";
+  if (s < 60) return s + " s fa";
+  var m = Math.floor(s / 60);
+  if (m < 60) return m + " min fa";
+  var h = Math.floor(m / 60);
+  if (h < 24) return h + " h " + (m % 60) + " min fa";
+  return Math.floor(h / 24) + " g " + (h % 24) + " h fa";
+}
+
+function riga(nome, sub, stato, testo) {
+  return '<div class="riga"><div><div class="nome">' + esc(nome) + '</div><div class="sub">' + sub +
+         '</div></div><span class="badge ' + stato + '">' + testo + '</span></div>';
+}
+
+async function controllaThingSpeakAttivi() {
+  const attiviTS = [];
+  for (let i = 0; i < statoApp.numDisp; i++) {
+    const r = statoApp.righe[i];
+    if (r.ts) attiviTS.push({ idx: i, row: r });
+  }
+
+  const sez = document.getElementById("sezioneTS");
+  const box = document.getElementById("boxStatoTS");
+
+  if (attiviTS.length === 0) {
+    sez.style.display = "none";
+    box.innerHTML = "";
+    return;
+  }
+
+  sez.style.display = "block";
+  let cardsHtml = "";
+
+  for (const item of attiviTS) {
+    const { idx, row } = item;
+    const titolo = row.nome ? `${row.nome} (Canale #${row.ch || "?"})` : `Slot #${idx + 1} (Canale #${row.ch || "?"})`;
+
+    if (!row.ch) {
+      cardsHtml += riga(titolo, "Casella ThingSpeak spuntata ma Channel ID mancante", "nd", "ID MANCANTE");
+      continue;
+    }
+
+    let url = `https://api.thingspeak.com/channels/${encodeURIComponent(row.ch)}/fields/1/last.json`;
+    if (row.tok) url += `?api_key=${encodeURIComponent(row.tok)}`;
+
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+
+      if (!data || !data.created_at) {
+        cardsHtml += riga(titolo, "Nessun dato presente sul Field 1", "allarme", "ALLARME");
+        continue;
+      }
+
+      const tDato = new Date(data.created_at).getTime();
+      const diffSec = Math.floor((Date.now() - tDato) / 1000);
+      const val = (data.field1 !== null && data.field1 !== undefined) ? data.field1 : "N/D";
+      const subTxt = `Field 1: <b>${esc(val)}</b> — Ultimo dato: ${durata(diffSec)} (soglia: 6 min)`;
+
+      if (diffSec > SOGLIA_SECONDI) {
+        cardsHtml += riga(titolo, subTxt, "allarme", "ALLARME (&gt;6m)");
+      } else {
+        cardsHtml += riga(titolo, subTxt, "ok", "REGOLARE (&lt;6m)");
+      }
+    } catch (e) {
+      cardsHtml += riga(titolo, "Errore lettura ThingSpeak (verifica Channel ID o Read Token)", "spento", "ERRORE");
+    }
+  }
+
+  box.innerHTML = cardsHtml;
+}
+
+function renderizzaSensoriEDispositivi(datiPonte) {
+  let hs = "", hd = "";
+
+  for (let i = 0; i < statoApp.numDisp; i++) {
+    const cfg = statoApp.righe[i];
+    if (!cfg.ip && !cfg.nome && !cfg.s1 && !cfg.s2) continue;
+    // Se la riga è solo un canale ThingSpeak senza IP, non mostrarla anche in MICROCONTROLLORI
+    if (cfg.ts && !cfg.ip) continue;
+
+    const live = (datiPonte && Array.isArray(datiPonte.disp))
+      ? datiPonte.disp.find(d => d.ip === cfg.ip)
+      : null;
+
+    const nomeDisp = cfg.nome || (live ? live.nome : `Dispositivo ${i + 1}`);
+    const ipDisp = cfg.ip || (live ? live.ip : "0.0.0.0");
+    const isSub = live ? live.sub : cfg.sub;
+    const isHttp = live ? live.http : cfg.http;
+
+    [cfg.s1, cfg.s2].forEach((nomeSens, idxSens) => {
+      if (!nomeSens) return;
+      let statoSens = "sconosciuto";
+      let subSens = "in attesa di evento";
+
+      if (live && Array.isArray(live.sens) && live.sens[idxSens]) {
+        statoSens = live.sens[idxSens].stato || "sconosciuto";
+        const sObj = live.sens[idxSens];
+        subSens = sObj.rip
+          ? "ripristinato dalla memoria (non ancora confermato)"
+          : (sObj.sec < 0 ? "nessun evento dal riavvio del ponte" : "ultimo cambio: " + durata(sObj.sec));
+      }
+      hs += riga(nomeSens, subSens, statoSens, statoSens.toUpperCase());
+    });
+
+    let statoD = "nd";
+    let subD = `${ipDisp} - ${isSub ? "sottorete" : (isHttp ? "HTTP 200" : "ping")}`;
+    let testoD = "NON VERIFICATO";
+
+    if (live) {
+      statoD = live.stato || "nd";
+      subD += (live.sec < 0 ? " - nessuna risposta dal riavvio del ponte" : " - ultima risposta: " + durata(live.sec));
+      testoD = statoD === "attivo" ? "ATTIVO" : (statoD === "spento" ? "SPENTO" : "NON VERIFICATO");
+    }
+
+    hd += riga(nomeDisp, subD, statoD, testoD);
+  }
+
+  document.getElementById("sensori").innerHTML = hs || '<div class="sub">Nessun sensore configurato</div>';
+  document.getElementById("disp").innerHTML = hd || '<div class="sub">Nessun dispositivo configurato</div>';
+}
+
+async function aggiorna() {
+  controllaThingSpeakAttivi();
+
+  let datiPonte = null;
+  let raggiunto = false;
+  if (statoApp.espIp) {
+    try {
+      const r = await fetch(`http://${statoApp.espIp}/stato`, { cache: "no-store" });
+      if (r.ok) {
+        datiPonte = await r.json();
+        raggiunto = true;
+      }
+    } catch (e) {
+      raggiunto = false;
+    }
+  }
+
+  renderizzaSensoriEDispositivi(datiPonte);
+  const oraStr = new Date().toLocaleTimeString("it-IT");
+  if (statoApp.espIp && !raggiunto) {
+    document.getElementById("agg").innerHTML = `Aggiornato alle ${oraStr} — <span id="err">Ponte ${esc(statoApp.espIp)} non raggiungibile o bloccato da CORS (aggiungi Access-Control-Allow-Origin: * su /stato)</span>`;
+  } else {
+    document.getElementById("agg").textContent = "Aggiornato alle " + oraStr;
+  }
+}
+
+caricaSalvati();
+document.getElementById("numDisp").value = statoApp.numDisp;
+document.getElementById("espIp").value = statoApp.espIp;
+costruisciTabellaConfig();
+aggiorna();
+setInterval(aggiorna, 10000);
+</script>
+</body>
+</html>
