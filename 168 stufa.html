@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#040a1c">
+<title>Sensore Temperatura - 192.168.1.168</title>
+<style>
+:root{
+  --bg:#040a1c;--s1:rgba(13,24,52,.64);--s2:rgba(255,255,255,.05);
+  --ln:rgba(138,172,235,.16);--tx:#eef4ff;--mu:#8ea2c6;
+  --cool:#6ec6ff;--cs:rgba(110,198,255,.16);
+  --em:#ff8a2b;--es:rgba(255,138,43,.22);
+  --ok:#3ddc97;--oks:rgba(61,220,151,.16);
+  --bad:#ff4d5e;--bds:rgba(255,77,94,.16)
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html{background:#040a1c;color-scheme:dark}
+body{
+  font:400 16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color:var(--tx);min-height:100vh;
+  padding:max(16px,env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom));
+  font-variant-numeric:tabular-nums
+}
+body::before{
+  content:"";position:fixed;inset:0;z-index:-1;
+  background:
+    radial-gradient(60% 45% at 12% 0%,rgba(52,98,255,.32),transparent 70%),
+    radial-gradient(50% 40% at 100% 18%,rgba(0,190,255,.14),transparent 70%),
+    radial-gradient(70% 50% at 50% 110%,rgba(110,60,255,.22),transparent 70%),
+    linear-gradient(180deg,#07102b,#040a1c 60%,#030715)
+}
+.app{max-width:560px;margin:0 auto}
+header{display:flex;justify-content:space-between;align-items:center;margin:6px 2px 16px}
+h1{font-size:1.35rem;font-weight:650;letter-spacing:.01em}
+h2{font-size:.78rem;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:var(--mu);margin-bottom:14px}
+.sub,.mu,.hint{color:var(--mu);font-size:.85rem}
+.hint{font-size:.78rem;margin-top:2px}
+
+.card,.led{
+  background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,.02)),var(--s1);
+  border:1px solid var(--ln);
+  box-shadow:0 10px 34px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.09);
+  -webkit-backdrop-filter:blur(18px) saturate(140%);
+  backdrop-filter:blur(18px) saturate(140%)
+}
+.card{border-radius:24px;padding:18px;margin-bottom:14px}
+
+.leds{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px}
+.led{
+  --lc:#5b6b86;--lcs:transparent;--pd:2.4s;
+  display:flex;align-items:center;gap:10px;padding:12px;border-radius:18px;min-width:0
+}
+.led>div{min-width:0}
+.led b{display:block;font-size:.84rem;font-weight:600}
+.led span{display:block;font-size:.72rem;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.led i{
+  flex:none;width:12px;height:12px;border-radius:50%;
+  background:var(--lc);box-shadow:0 0 10px var(--lc);
+  animation:pulse var(--pd) ease-out infinite
+}
+.led[data-s=ok]{--lc:var(--ok);--lcs:rgba(61,220,151,.55);--pd:2.4s}
+.led[data-s=heat]{--lc:var(--em);--lcs:rgba(255,138,43,.6);--pd:1.2s}
+.led[data-s=bad]{--lc:var(--bad);--lcs:rgba(255,77,94,.65);--pd:.9s}
+.led[data-s=off] i{animation:none;box-shadow:none}
+@keyframes pulse{
+  0%{box-shadow:0 0 0 0 var(--lcs),0 0 8px var(--lc)}
+  70%{box-shadow:0 0 0 9px transparent,0 0 14px var(--lc)}
+  100%{box-shadow:0 0 0 0 transparent,0 0 8px var(--lc)}
+}
+
+.sn-main{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.sn-temp{font-size:3.5rem;font-weight:300;line-height:1;letter-spacing:-1px;text-shadow:0 0 22px currentColor;transition:color .6s}
+.sn-temp small{font-size:1.2rem;color:var(--mu);margin-left:2px;text-shadow:none}
+.sn-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
+.sn-grid span{display:block;color:var(--mu);font-size:.76rem}
+.sn-grid b{font-weight:600;font-size:.96rem;overflow-wrap:anywhere}
+
+.pill{
+  display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;
+  background:var(--s2);border:1px solid var(--ln);font:inherit;font-size:.82rem;color:var(--mu);
+  transition:color .4s,border-color .4s,background .4s
+}
+.pill.ok{color:var(--ok);border-color:rgba(61,220,151,.5);background:var(--oks)}
+.pill.err{color:var(--bad);border-color:rgba(255,77,94,.55);background:var(--bds)}
+.pill.hot{color:var(--em);border-color:rgba(255,138,43,.55);background:var(--es)}
+
+.hl{
+  display:inline-flex;align-items:center;gap:7px;padding:8px 15px;border-radius:99px;
+  border:1px solid var(--ln);
+  background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.02)),var(--s1);
+  color:var(--tx);text-decoration:none;font-size:.84rem;font-weight:600;
+  transition:box-shadow .2s,border-color .2s;cursor:pointer
+}
+.hl svg{width:16px;height:16px;fill:none;stroke:var(--em);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.hl:active{box-shadow:0 0 22px rgba(255,138,43,.5);border-color:var(--em)}
+
+.btn{
+  width:100%;margin-top:14px;padding:13px;border-radius:14px;border:1px solid var(--ln);
+  cursor:pointer;background:linear-gradient(180deg,rgba(255,255,255,.11),rgba(255,255,255,.03));
+  color:var(--tx);font:inherit;font-weight:600;letter-spacing:.02em;
+  transition:transform .12s,box-shadow .25s,border-color .25s
+}
+.btn:active{transform:scale(.97);box-shadow:0 0 26px rgba(110,198,255,.45);border-color:rgba(110,198,255,.7)}
+
+#alert{
+  padding:10px 14px;border-radius:14px;font-size:.85rem;margin-bottom:14px;
+  border:1px solid var(--bad);background:var(--bds);color:#ffb3bb
+}
+#alert[hidden]{display:none}
+
+#last-update{font-size:.75rem;color:var(--mu);margin-top:10px;text-align:right}
+
+@media(max-width:420px){
+  .sn-temp{font-size:2.8rem}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div>
+      <h1>Sensore Temperatura Tubo Caldaia Felizzano</h1>
+      <div class="sub">IP: 192.168.1.168</div>
+    </div>
+    <a class="hl" href="http://192.168.1.168" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2.2 1.2.8 2 1.6 2.4C10.2 8 10.6 5.4 12 3z"/></svg>
+      Apri Sensore
+    </a>
+  </header>
+
+  <div id="alert" hidden></div>
+
+  <div class="card" id="main-card">
+    <div class="sn-main">
+      <div class="sn-temp" id="temp-display" style="color: var(--mu);">--.-<small>°C</small></div>
+      <span class="pill" id="class-pill">…</span>
+    </div>
+    <div class="sn-grid" style="margin-top: 20px;">
+      <div><span>Temperatura Grezza</span><b id="val-grezza">—</b></div>
+      <div><span>Raw Value</span><b id="val-raw">—</b></div>
+      <div><span>Offset</span><b id="val-offset">—</b></div>
+      <div><span>Rete Wi-Fi (SSID)</span><b id="val-ssid">—</b></div>
+    </div>
+    <button class="btn" id="bt-refresh">🔄 Aggiorna ora</button>
+    <div id="last-update">In attesa del primo aggiornamento…</div>
+  </div>
+
+  <div class="card">
+    <h2>Stato Sensore</h2>
+    <div class="leds">
+      <div class="led" id="led-ok" data-s="off">
+        <i></i>
+        <div><b>Sistema</b><span>In attesa...</span></div>
+      </div>
+      <div class="led" id="led-wifi" data-s="off">
+        <i></i>
+        <div><b>Segnale Wi-Fi</b><span>—</span></div>
+      </div>
+      <div class="led" id="led-conn" data-s="off">
+        <i></i>
+        <div><b>Connessione</b><span>In attesa...</span></div>
+      </div>
+      <div class="led" id="led-class" data-s="off">
+        <i></i>
+        <div><b>Classe</b><span>—</span></div>
+      </div>
+    </div>
+    <div class="mu" style="font-size: 0.85rem; line-height: 1.6; margin-top: 10px;">
+      Offset applicato: <b id="info-offset">—</b> °C
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // ============================================================
+  // CONFIGURAZIONE
+  // ============================================================
+  const SENSOR_IP = '192.168.1.168';
+  const REFRESH_MS = 5000;          // auto-refresh ogni 5 secondi
+  let failCount = 0;
+  let lastSuccess = null;
+
+  // ============================================================
+  // UTILITIES
+  // ============================================================
+  const $ = id => document.getElementById(id);
+  const f1 = v => (+v).toFixed(1);
+  const f2 = v => (+v).toFixed(2);
+
+  function setLed(id, state, text) {
+    const el = $(id);
+    if (!el) return;
+    el.dataset.s = state;
+    el.querySelector('span').textContent = text;
+  }
+
+  function mostraErrore(msg) {
+    const a = $('alert');
+    a.textContent = msg;
+    a.hidden = false;
+  }
+  function nascondiErrore() {
+    $('alert').hidden = true;
+  }
+
+  // ============================================================
+  // POPOLA L'INTERFACCIA CON I DATI RICEVUTI
+  // ============================================================
+  function popolaDati(d) {
+    // --- Temperatura principale ---
+    $('temp-display').innerHTML = `${f2(d.temp)}<small>°C</small>`;
+
+    // --- Classe (hot / cold / ecc.) ---
+    const pill = $('class-pill');
+    const cls = String(d.classe || '').toLowerCase();
+    let colore, emoji, labelClasse;
+
+    if (cls === 'hot' || cls === 'caldo') {
+      colore = 'var(--em)'; emoji = '🔥'; labelClasse = 'Hot';
+      pill.className = 'pill hot';
+    } else if (cls === 'cold' || cls === 'freddo') {
+      colore = 'var(--cool)'; emoji = '❄️'; labelClasse = 'Cold';
+      pill.className = 'pill';
+      pill.style.color = 'var(--cool)';
+      pill.style.borderColor = 'rgba(110,198,255,.55)';
+      pill.style.background = 'var(--cs)';
+    } else {
+      colore = 'var(--ok)'; emoji = '✅'; labelClasse = cls || 'ok';
+      pill.className = 'pill ok';
+    }
+    pill.textContent = `${emoji} ${labelClasse}`;
+    $('temp-display').style.color = colore;
+
+    // LED Classe
+    const ledClassState = (cls === 'hot' || cls === 'caldo') ? 'heat'
+                        : (cls === 'cold' || cls === 'freddo') ? 'ok'
+                        : 'ok';
+    setLed('led-class', ledClassState, labelClasse);
+
+    // --- Griglia dettagli ---
+    $('val-grezza').textContent = d.grezza != null ? f2(d.grezza) + ' °C' : '—';
+    $('val-raw').textContent    = d.raw    != null ? f2(d.raw)               : '—';
+    $('val-offset').textContent = d.offset != null ? f1(d.offset) + ' °C'    : '—';
+    $('val-ssid').textContent   = d.ssid   || '—';
+    $('info-offset').textContent = d.offset != null ? f1(d.offset) : '—';
+
+    // --- LED Sistema (ok) ---
+    if (d.ok === true) {
+      setLed('led-ok', 'ok', 'Funzionante');
+    } else if (d.ok === false) {
+      setLed('led-ok', 'bad', 'Errore');
+    } else {
+      setLed('led-ok', 'off', '—');
+    }
+
+    // --- LED Wi-Fi (in base a RSSI) ---
+    if (d.rssi != null && d.rssi < 0) {
+      let q, s;
+      if (d.rssi > -60)      { q = 'Ottimo';       s = 'ok';   }
+      else if (d.rssi > -70) { q = 'Buono';        s = 'ok';   }
+      else if (d.rssi > -80) { q = 'Debole';       s = 'heat'; }
+      else                   { q = 'Molto debole'; s = 'bad';  }
+      setLed('led-wifi', s, `${d.rssi} dBm · ${q}`);
+    } else {
+      setLed('led-wifi', 'off', '—');
+    }
+  }
+
+  // ============================================================
+  // FETCH DEI DATI
+  // ============================================================
+  async function provaFetch(url) {
+    const r = await fetch(url, { cache: 'no-store', mode: 'cors' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  }
+
+  async function caricaDati() {
+    // Costruisce la lista di URL da provare, in ordine di priorità
+    const urls = [];
+
+    // 1) Se la pagina è servita dal sensore stesso, l'URL relativo è perfetto
+    if (location.hostname === SENSOR_IP) {
+      urls.push('/temp');
+    }
+
+    // 2) Prova sempre l'URL assoluto (richiede CORS sul firmware)
+    urls.push(`http://${SENSOR_IP}/temp`);
+
+    // 3) Fallback relativo (utile se un proxy locale espone /temp)
+    if (location.protocol !== 'file:') {
+      urls.push('/temp');
+    }
+
+    let ultimoErrore = null;
+    for (const url of urls) {
+      try {
+        const data = await provaFetch(url);
+        popolaDati(data);
+
+        // Aggiornamento riuscito
+        failCount = 0;
+        lastSuccess = new Date();
+        setLed('led-conn', 'ok', 'Online');
+        $('last-update').textContent =
+          'Ultimo aggiornamento: ' + lastSuccess.toLocaleTimeString() +
+          ' (fonte: ' + url + ')';
+        nascondiErrore();
+        return true;
+      } catch (e) {
+        ultimoErrore = e;
+      }
+    }
+
+    // Tutte le URL fallite
+    failCount++;
+    setLed('led-conn', 'bad', failCount === 1 ? 'Errore' : `Offline (${failCount})`);
+
+    if (failCount === 1) {
+      console.error('Impossibile leggere il sensore:', ultimoErrore);
+      mostraErrore(
+        '⚠️ Impossibile leggere il sensore. Verifica che:\n' +
+        '• il sensore sia raggiungibile su http://' + SENSOR_IP + '/temp\n' +
+        '• il firmware invii l\'header Access-Control-Allow-Origin: * (CORS)\n' +
+        '• oppure carica questa pagina dal sensore stesso.'
+      );
+      setLed('led-ok', 'off', '—');
+      setLed('led-wifi', 'off', '—');
+      setLed('led-class', 'off', '—');
+      $('temp-display').innerHTML = '--.-<small>°C</small>';
+      $('temp-display').style.color = 'var(--mu)';
+      $('class-pill').textContent = '…';
+      $('class-pill').className = 'pill';
+    }
+    return false;
+  }
+
+  // ============================================================
+  // AVVIO
+  // ============================================================
+  $('bt-refresh').addEventListener('click', () => {
+    $('last-update').textContent = 'Aggiornamento in corso…';
+    caricaDati();
+  });
+
+  caricaDati();
+  setInterval(caricaDati, REFRESH_MS);
+</script>
+</body>
+</html>
